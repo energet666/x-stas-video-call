@@ -1,23 +1,25 @@
 import { browser } from '$app/environment';
 
-export type IceServerKind = 'stun' | 'turn';
+export type IceServerKind = 'stun' | 'turn' | 'dynamic';
 
 export type IceServerEntry = {
   id: string;
   kind: IceServerKind;
   label: string;
-  url: string;
+  url?: string;
   username?: string;
   credential?: string;
+  credentialsUrl?: string;
   custom?: boolean;
 };
 
 export type NewIceServerInput = {
   kind: IceServerKind;
   label: string;
-  url: string;
+  url?: string;
   username?: string;
   credential?: string;
+  credentialsUrl?: string;
 };
 
 export const DEFAULT_ICE_SERVERS: IceServerEntry[] = [
@@ -53,9 +55,18 @@ const CREDENTIALS_KEY = 'handshake:ice-credentials';
 
 type CredentialOverride = { username: string; credential: string };
 
-function isValidUrlForKind(kind: IceServerKind, url: string): boolean {
+function isValidUrlForKind(kind: 'stun' | 'turn', url: string): boolean {
   const pattern = kind === 'stun' ? /^stuns?:\S+$/i : /^turns?:\S+$/i;
   return pattern.test(url.trim());
+}
+
+function isValidCredentialsUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url.trim());
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
 }
 
 function generateId(): string {
@@ -95,6 +106,18 @@ function loadCredentialOverrides(): Record<string, CredentialOverride> {
   }
 }
 
+export async function fetchDynamicIceServers(credentialsUrl: string): Promise<RTCIceServer[]> {
+  const response = await fetch(credentialsUrl);
+  if (!response.ok) {
+    throw new Error(`Провайдер вернул ошибку ${response.status}.`);
+  }
+  const data = await response.json();
+  if (!Array.isArray(data)) {
+    throw new Error('Провайдер вернул неожиданный формат ответа.');
+  }
+  return data as RTCIceServer[];
+}
+
 export class IceServerStore {
   customServers = $state<IceServerEntry[]>(loadCustomServers());
   selectedIds = $state<string[]>(loadSelectedIds());
@@ -117,14 +140,31 @@ export class IceServerStore {
     return this.servers.filter((server) => ids.has(server.id));
   }
 
-  get rtcIceServers(): RTCIceServer[] {
+  async resolveIceServers(): Promise<RTCIceServer[]> {
     const selected = this.selectedServers;
     const fallback = selected.length ? selected : [DEFAULT_ICE_SERVERS[0]];
-    return fallback.map((server) => ({
-      urls: server.url,
-      ...(server.username ? { username: server.username } : {}),
-      ...(server.credential ? { credential: server.credential } : {})
-    }));
+
+    const resolved = await Promise.all(
+      fallback.map(async (server) => {
+        if (server.kind === 'dynamic') {
+          if (!server.credentialsUrl) return [];
+          try {
+            return await fetchDynamicIceServers(server.credentialsUrl);
+          } catch {
+            return [];
+          }
+        }
+        return [
+          {
+            urls: server.url!,
+            ...(server.username ? { username: server.username } : {}),
+            ...(server.credential ? { credential: server.credential } : {})
+          }
+        ];
+      })
+    );
+
+    return resolved.flat();
   }
 
   isSelected(id: string): boolean {
@@ -139,7 +179,33 @@ export class IceServerStore {
   }
 
   addCustom(input: NewIceServerInput): string | null {
-    const url = input.url.trim();
+    if (input.kind === 'dynamic') {
+      const credentialsUrl = (input.credentialsUrl ?? '').trim();
+      if (!isValidCredentialsUrl(credentialsUrl)) {
+        return 'Укажите корректный http(s)-адрес API, который отдает список iceServers.';
+      }
+      if (this.servers.some((server) => server.credentialsUrl === credentialsUrl)) {
+        return 'Такой провайдер уже есть в списке.';
+      }
+
+      const id = generateId();
+      this.customServers = [
+        ...this.customServers,
+        {
+          id,
+          kind: 'dynamic',
+          label: input.label.trim() || 'Динамический провайдер',
+          credentialsUrl,
+          custom: true
+        }
+      ];
+      this.selectedIds = [...this.selectedIds, id];
+      this.persistCustom();
+      this.persistSelected();
+      return null;
+    }
+
+    const url = (input.url ?? '').trim();
     if (!isValidUrlForKind(input.kind, url)) {
       return input.kind === 'stun'
         ? 'Адрес STUN должен начинаться с stun: или stuns: и не содержать пробелов.'

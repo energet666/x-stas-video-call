@@ -1,6 +1,7 @@
 <script lang="ts">
   import {
     iceServerStore,
+    fetchDynamicIceServers,
     type IceServerEntry,
     type IceServerKind
   } from '$lib/webrtc/ice-servers.svelte';
@@ -27,24 +28,51 @@
   let newUrl = $state('');
   let newUsername = $state('');
   let newCredential = $state('');
+  let newCredentialsUrl = $state('');
   let addError = $state('');
 
   let stunServers = $derived(iceServerStore.servers.filter((server) => server.kind === 'stun'));
   let turnServers = $derived(iceServerStore.servers.filter((server) => server.kind === 'turn'));
+  let dynamicServers = $derived(
+    iceServerStore.servers.filter((server) => server.kind === 'dynamic')
+  );
 
   function resultFor(id: string): RowResult {
     return results[id] ?? idleResult;
   }
 
   function isReachable(server: IceServerEntry, counts: RowResult['counts']): boolean {
-    return server.kind === 'turn' ? counts.relay > 0 : counts.srflx > 0;
+    if (server.kind === 'turn') return counts.relay > 0;
+    if (server.kind === 'dynamic') return counts.srflx > 0 || counts.relay > 0;
+    return counts.srflx > 0;
   }
 
   async function testServer(server: IceServerEntry): Promise<void> {
     results[server.id] = { ...idleResult, state: 'testing' };
     const probe = new IceProbe();
+
+    if (server.kind === 'dynamic') {
+      try {
+        const iceServers = await fetchDynamicIceServers(server.credentialsUrl!);
+        await probe.run(iceServers);
+        results[server.id] = {
+          state: probe.state === 'error' ? 'error' : 'done',
+          counts: countByKind(probe.candidates),
+          elapsedMs: probe.elapsedMs,
+          error: probe.error
+        };
+      } catch (error) {
+        results[server.id] = {
+          ...idleResult,
+          state: 'error',
+          error: error instanceof Error ? error.message : 'Не удалось получить креды у провайдера.'
+        };
+      }
+      return;
+    }
+
     const iceServer: RTCIceServer = {
-      urls: server.url,
+      urls: server.url!,
       ...(server.username ? { username: server.username } : {}),
       ...(server.credential ? { credential: server.credential } : {})
     };
@@ -63,7 +91,8 @@
       label: newLabel,
       url: newUrl,
       username: newUsername,
-      credential: newCredential
+      credential: newCredential,
+      credentialsUrl: newCredentialsUrl
     });
     if (error) {
       addError = error;
@@ -74,6 +103,7 @@
     newUrl = '';
     newUsername = '';
     newCredential = '';
+    newCredentialsUrl = '';
   }
 </script>
 
@@ -87,7 +117,7 @@
         onchange={() => iceServerStore.toggle(server.id)}
       />
       <span class="label">{server.label}</span>
-      <span class="url">{server.url}</span>
+      <span class="url">{server.url ?? server.credentialsUrl}</span>
     </label>
 
     {#if server.kind === 'turn'}
@@ -133,7 +163,7 @@
         {@const reachable = isReachable(server, result.counts)}
         <span class="verdict" class:bad={!reachable}>
           {reachable ? 'отвечает' : 'недоступен'}
-          · {server.kind === 'turn' ? `relay ${result.counts.relay}` : `srflx ${result.counts.srflx}`}
+          · srflx {result.counts.srflx} · relay {result.counts.relay}
           · {result.elapsedMs} мс
         </span>
       {/if}
@@ -171,6 +201,22 @@
     </ul>
   </section>
 
+  {#if dynamicServers.length}
+    <section>
+      <h3>Динамические провайдеры</h3>
+      <p class="hint">
+        Провайдер вроде Metered отдает временные TURN-креды через свой API (например,
+        <code>https://ваше-приложение.metered.live/api/v1/turn/credentials?apiKey=…</code>).
+        Приложение запрашивает их заново перед каждым звонком.
+      </p>
+      <ul class="servers">
+        {#each dynamicServers as server (server.id)}
+          {@render serverRow(server)}
+        {/each}
+      </ul>
+    </section>
+  {/if}
+
   <section class="add">
     <h3>Добавить сервер</h3>
     <div class="add-form">
@@ -189,16 +235,31 @@
         >
           TURN
         </button>
+        <button
+          type="button"
+          class:active={newKind === 'dynamic'}
+          onclick={() => (newKind = 'dynamic')}
+        >
+          Провайдер (API)
+        </button>
       </div>
       <input type="text" placeholder="Название (необязательно)" bind:value={newLabel} />
-      <input
-        type="text"
-        placeholder={newKind === 'stun' ? 'stun:example.com:3478' : 'turn:example.com:3478'}
-        bind:value={newUrl}
-      />
-      {#if newKind === 'turn'}
-        <input type="text" placeholder="Имя пользователя" bind:value={newUsername} />
-        <input type="text" placeholder="Пароль" bind:value={newCredential} />
+      {#if newKind === 'dynamic'}
+        <input
+          type="text"
+          placeholder="https://ваше-приложение.metered.live/api/v1/turn/credentials?apiKey=…"
+          bind:value={newCredentialsUrl}
+        />
+      {:else}
+        <input
+          type="text"
+          placeholder={newKind === 'stun' ? 'stun:example.com:3478' : 'turn:example.com:3478'}
+          bind:value={newUrl}
+        />
+        {#if newKind === 'turn'}
+          <input type="text" placeholder="Имя пользователя" bind:value={newUsername} />
+          <input type="text" placeholder="Пароль" bind:value={newCredential} />
+        {/if}
       {/if}
       <button class="secondary compact" type="button" onclick={addServer}>Добавить</button>
     </div>

@@ -67,7 +67,7 @@ export class CallSession {
 
     try {
       await this.ensureMedia();
-      this.createPeer();
+      await this.createPeer();
       this.status = 'creating-offer';
 
       const offer = await this.peer!.createOffer();
@@ -90,7 +90,7 @@ export class CallSession {
     try {
       const signal = await decodeSignal(code, 'offer');
       await this.ensureMedia();
-      this.createPeer();
+      await this.createPeer();
       this.status = 'creating-answer';
 
       await this.peer!.setRemoteDescription(signal.description);
@@ -173,9 +173,10 @@ export class CallSession {
     });
   }
 
-  private createPeer(): void {
+  private async createPeer(): Promise<void> {
     this.peer?.close();
-    const peer = new RTCPeerConnection({ iceServers: iceServerStore.rtcIceServers });
+    const iceServers = await iceServerStore.resolveIceServers();
+    const peer = new RTCPeerConnection({ iceServers });
     this.peer = peer;
     this.remoteStream = new MediaStream();
     this.diagnostics = initialDiagnostics();
