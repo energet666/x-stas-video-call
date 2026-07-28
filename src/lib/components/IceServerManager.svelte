@@ -90,6 +90,33 @@
       <span class="url">{server.url}</span>
     </label>
 
+    {#if server.kind === 'turn'}
+      <div class="creds">
+        <input
+          type="text"
+          placeholder="Имя пользователя"
+          value={server.username ?? ''}
+          oninput={(event) =>
+            iceServerStore.setCredentials(
+              server.id,
+              (event.currentTarget as HTMLInputElement).value,
+              server.credential ?? ''
+            )}
+        />
+        <input
+          type="text"
+          placeholder="Пароль"
+          value={server.credential ?? ''}
+          oninput={(event) =>
+            iceServerStore.setCredentials(
+              server.id,
+              server.username ?? '',
+              (event.currentTarget as HTMLInputElement).value
+            )}
+        />
+      </div>
+    {/if}
+
     <div class="test">
       <button
         class="secondary compact"
@@ -232,6 +259,22 @@
     align-items: center;
     gap: 10px;
     cursor: pointer;
+  }
+
+  .creds {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .creds input {
+    width: 150px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--panel);
+    padding: 7px 10px;
+    color: var(--text);
+    font-size: 12px;
   }
 
   .label {
