@@ -2,8 +2,10 @@
   import { onMount } from 'svelte';
   import SignalBox from '$lib/components/SignalBox.svelte';
   import VideoTile from '$lib/components/VideoTile.svelte';
+  import Diagnostics from '$lib/components/Diagnostics.svelte';
   import { CallSession, type CallStatus } from '$lib/webrtc/call.svelte';
   import { invitationUrl } from '$lib/webrtc/signaling';
+  import { IceProbe, describeReachability } from '$lib/webrtc/ice-probe.svelte';
 
   type Mode = 'home' | 'host' | 'guest';
 
@@ -14,6 +16,8 @@
   let incomingCode = $state('');
   let copiedLink = $state(false);
   let answerApplied = $state(false);
+  let showDiagnostics = $state(false);
+  const probe = new IceProbe();
   let busy = $derived(
     call.status === 'requesting-media' ||
       call.status === 'creating-offer' ||
@@ -67,7 +71,12 @@
     window.setTimeout(() => (copiedLink = false), 1800);
   }
 
+  async function runProbe(): Promise<void> {
+    await probe.run();
+  }
+
   function reset(): void {
+    showDiagnostics = false;
     call.stop();
     mode = 'home';
     offerCode = '';
@@ -114,6 +123,27 @@
         <span><b>02</b> Коды передаете вы</span>
         <span><b>03</b> После звонка ничего не остается</span>
       </div>
+
+      <div class="network-check">
+        <button
+          class="secondary compact"
+          type="button"
+          disabled={probe.state === 'gathering'}
+          onclick={runProbe}
+        >
+          {probe.state === 'gathering' ? 'Проверяем STUN…' : 'Проверить доступность STUN'}
+        </button>
+
+        {#if probe.state === 'error'}
+          <p class="error">{probe.error}</p>
+        {:else if probe.state === 'gathering' || probe.state === 'done'}
+          <Diagnostics
+            candidates={probe.candidates}
+            loading={probe.state === 'gathering'}
+            verdict={describeReachability(probe.state, probe.candidates)}
+          />
+        {/if}
+      </div>
     </section>
   {:else}
     <section class="workspace">
@@ -122,13 +152,37 @@
           <button class="back" type="button" onclick={reset}>← На главную</button>
           <h1>{mode === 'host' ? 'Ваш звонок' : 'Подключение'}</h1>
         </div>
-        <div class:live={call.status === 'connected'} class="status">
-          <i></i>{statusText[call.status]}
+        <div class="workspace-head-right">
+          <div class:live={call.status === 'connected'} class="status">
+            <i></i>{statusText[call.status]}
+          </div>
+          <button
+            class="diag-toggle"
+            type="button"
+            onclick={() => (showDiagnostics = !showDiagnostics)}
+          >
+            {showDiagnostics ? 'Скрыть диагностику' : 'Диагностика ICE'}
+          </button>
         </div>
       </div>
 
       {#if call.error}
         <div class="error" role="alert">{call.error}</div>
+      {/if}
+
+      {#if showDiagnostics}
+        <div class="diag-panel">
+          <Diagnostics
+            candidates={call.diagnostics.localCandidates}
+            gatheringState={call.diagnostics.gatheringState}
+            connectionState={call.diagnostics.iceConnectionState}
+            selectedPair={call.diagnostics.selectedPair}
+            verdict={describeReachability(
+              call.diagnostics.gatheringState === 'complete' ? 'done' : 'gathering',
+              call.diagnostics.localCandidates
+            )}
+          />
+        </div>
       {/if}
 
       {#if mode === 'host' && offerCode && !answerApplied}
@@ -422,6 +476,20 @@
     border-top: 1px solid var(--line);
   }
 
+  .network-check {
+    display: grid;
+    gap: 14px;
+    margin-top: 34px;
+  }
+
+  .network-check .error {
+    margin: 0;
+  }
+
+  .diag-panel {
+    margin: 0 0 20px;
+  }
+
   .facts span {
     display: flex;
     gap: 18px;
@@ -459,11 +527,27 @@
     font-size: 13px;
   }
 
+  .workspace-head-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
   .status {
     border: 1px solid var(--line);
     border-radius: 999px;
     padding: 9px 13px;
     background: var(--panel);
+  }
+
+  .diag-toggle {
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: transparent;
+    padding: 9px 13px;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 650;
   }
 
   .status.live {

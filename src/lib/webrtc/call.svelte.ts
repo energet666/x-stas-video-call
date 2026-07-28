@@ -1,4 +1,5 @@
 import { decodeSignal, encodeSignal } from './signaling';
+import { toCandidateSummary, type CandidateSummary } from './ice-probe.svelte';
 
 export type CallStatus =
   | 'idle'
@@ -15,6 +16,27 @@ export type CallStatus =
 const configuration: RTCConfiguration = {
   iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
 };
+
+export type SelectedCandidatePair = {
+  local: CandidateSummary;
+  remote: CandidateSummary;
+};
+
+export type CallDiagnostics = {
+  gatheringState: RTCIceGatheringState;
+  iceConnectionState: RTCIceConnectionState;
+  localCandidates: CandidateSummary[];
+  selectedPair: SelectedCandidatePair | null;
+};
+
+function initialDiagnostics(): CallDiagnostics {
+  return {
+    gatheringState: 'new',
+    iceConnectionState: 'new',
+    localCandidates: [],
+    selectedPair: null
+  };
+}
 
 function waitForIceGathering(peer: RTCPeerConnection): Promise<void> {
   if (peer.iceGatheringState === 'complete') return Promise.resolve();
@@ -38,6 +60,7 @@ export class CallSession {
   cameraEnabled = $state(true);
   error = $state('');
   connectionLabel = $state('');
+  diagnostics = $state<CallDiagnostics>(initialDiagnostics());
 
   private peer: RTCPeerConnection | null = null;
 
@@ -127,6 +150,7 @@ export class CallSession {
     this.status = 'idle';
     this.error = '';
     this.connectionLabel = '';
+    this.diagnostics = initialDiagnostics();
     this.microphoneEnabled = true;
     this.cameraEnabled = true;
   }
@@ -157,6 +181,7 @@ export class CallSession {
     const peer = new RTCPeerConnection(configuration);
     this.peer = peer;
     this.remoteStream = new MediaStream();
+    this.diagnostics = initialDiagnostics();
 
     this.localStream?.getTracks().forEach((track) => {
       peer.addTrack(track, this.localStream!);
@@ -184,6 +209,70 @@ export class CallSession {
           'Не удалось установить прямое соединение. Возможно, сети участников требуют TURN-сервер.';
       }
     });
+
+    peer.addEventListener('icecandidate', (event) => {
+      if (!event.candidate) return;
+      this.diagnostics.localCandidates = [
+        ...this.diagnostics.localCandidates,
+        toCandidateSummary(event.candidate)
+      ];
+    });
+
+    peer.addEventListener('icegatheringstatechange', () => {
+      this.diagnostics.gatheringState = peer.iceGatheringState;
+    });
+
+    peer.addEventListener('iceconnectionstatechange', () => {
+      this.diagnostics.iceConnectionState = peer.iceConnectionState;
+      if (peer.iceConnectionState === 'connected' || peer.iceConnectionState === 'completed') {
+        void this.updateSelectedPair();
+      }
+    });
+  }
+
+  private async updateSelectedPair(): Promise<void> {
+    if (!this.peer) return;
+
+    const stats = await this.peer.getStats();
+    let pair: RTCIceCandidatePairStats | null = null;
+
+    stats.forEach((report) => {
+      if (report.type === 'transport') {
+        const transport = report as RTCTransportStats;
+        if (transport.selectedCandidatePairId) {
+          const candidate = stats.get(transport.selectedCandidatePairId);
+          if (candidate) pair = candidate as RTCIceCandidatePairStats;
+        }
+      }
+    });
+
+    if (!pair) {
+      stats.forEach((report) => {
+        if (report.type === 'candidate-pair' && (report as RTCIceCandidatePairStats).nominated) {
+          pair = report as RTCIceCandidatePairStats;
+        }
+      });
+    }
+
+    const resolvedPair = pair as RTCIceCandidatePairStats | null;
+    if (!resolvedPair) return;
+
+    const local = stats.get(resolvedPair.localCandidateId);
+    const remote = stats.get(resolvedPair.remoteCandidateId);
+    if (!local || !remote) return;
+
+    this.diagnostics.selectedPair = {
+      local: {
+        kind: local.candidateType as CandidateSummary['kind'],
+        protocol: local.protocol ?? '',
+        address: local.address ?? local.ip ?? null
+      },
+      remote: {
+        kind: remote.candidateType as CandidateSummary['kind'],
+        protocol: remote.protocol ?? '',
+        address: remote.address ?? remote.ip ?? null
+      }
+    };
   }
 
   private handleError(error: unknown): void {
