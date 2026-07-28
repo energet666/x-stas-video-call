@@ -3,7 +3,7 @@
   import SignalBox from '$lib/components/SignalBox.svelte';
   import VideoTile from '$lib/components/VideoTile.svelte';
   import Diagnostics from '$lib/components/Diagnostics.svelte';
-  import StunServerManager from '$lib/components/StunServerManager.svelte';
+  import IceServerManager from '$lib/components/IceServerManager.svelte';
   import { CallSession, type CallStatus } from '$lib/webrtc/call.svelte';
   import { invitationUrl } from '$lib/webrtc/signaling';
   import { describeReachability } from '$lib/webrtc/ice-probe.svelte';
@@ -121,11 +121,11 @@
       </div>
 
       <div class="network-check">
-        <h2 class="network-check-title">STUN-серверы</h2>
+        <h2 class="network-check-title">STUN и TURN серверы</h2>
         <p class="network-check-hint">
           Выберите серверы для звонков и проверьте, отвечают ли они в вашей сети.
         </p>
-        <StunServerManager />
+        <IceServerManager />
       </div>
     </section>
   {:else}
@@ -264,7 +264,7 @@
 
 <footer>
   <span>Handshake / экспериментальный P2P-инструмент</span>
-  <span>Для соединения используются выбранные STUN-серверы</span>
+  <span>Для соединения используются выбранные STUN/TURN серверы</span>
 </footer>
 
 <style>

@@ -1,6 +1,6 @@
 import { decodeSignal, encodeSignal } from './signaling';
 import { toCandidateSummary, type CandidateSummary } from './ice-probe.svelte';
-import { stunServers } from './stun-servers.svelte';
+import { iceServerStore } from './ice-servers.svelte';
 
 export type CallStatus =
   | 'idle'
@@ -175,7 +175,7 @@ export class CallSession {
 
   private createPeer(): void {
     this.peer?.close();
-    const peer = new RTCPeerConnection({ iceServers: stunServers.iceServers });
+    const peer = new RTCPeerConnection({ iceServers: iceServerStore.rtcIceServers });
     this.peer = peer;
     this.remoteStream = new MediaStream();
     this.diagnostics = initialDiagnostics();
