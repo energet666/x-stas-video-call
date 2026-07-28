@@ -5,11 +5,19 @@
     type IceServerEntry,
     type IceServerKind
   } from '$lib/webrtc/ice-servers.svelte';
-  import { IceProbe, countByKind, type CandidateKind } from '$lib/webrtc/ice-probe.svelte';
+  import {
+    IceProbe,
+    analyzeNat,
+    countByKind,
+    externalEndpoints,
+    type CandidateKind,
+    type NatAnalysis
+  } from '$lib/webrtc/ice-probe.svelte';
 
   type RowResult = {
     state: 'idle' | 'testing' | 'done' | 'error';
     counts: Record<CandidateKind, number>;
+    endpoints: string[];
     elapsedMs: number | null;
     error: string;
   };
@@ -17,6 +25,7 @@
   const idleResult: RowResult = {
     state: 'idle',
     counts: { host: 0, srflx: 0, prflx: 0, relay: 0 },
+    endpoints: [],
     elapsedMs: null,
     error: ''
   };
@@ -37,8 +46,33 @@
     iceServerStore.servers.filter((server) => server.kind === 'dynamic')
   );
 
+  let natState = $state<'idle' | 'testing' | 'done'>('idle');
+  let natResult = $state<NatAnalysis | null>(null);
+
+  const natVerdicts: Record<NatAnalysis['type'], string> = {
+    cone:
+      'NAT дружелюбный: все STUN-серверы видят один и тот же внешний адрес. Прямое соединение возможно.',
+    symmetric:
+      'Симметричный NAT: разные STUN-серверы видят разные порты. Собеседник не сможет достучаться по этому адресу — нужен TURN.',
+    blocked:
+      'STUN не отвечает: браузер видит только локальные адреса, UDP наружу похоже заблокирован. Нужен TURN, лучше по TLS на 443.',
+    unknown: 'Ответил только один сервер — сравнить не с чем. Добавьте в список второй STUN.'
+  };
+
   function resultFor(id: string): RowResult {
     return results[id] ?? idleResult;
+  }
+
+  async function checkNat(): Promise<void> {
+    natState = 'testing';
+    natResult = null;
+
+    const probe = new IceProbe();
+    const iceServers = stunServers.map((server) => ({ urls: server.url! }));
+    await probe.run(iceServers);
+
+    natResult = analyzeNat(probe.candidates, iceServers.length);
+    natState = 'done';
   }
 
   function isReachable(server: IceServerEntry, counts: RowResult['counts']): boolean {
@@ -58,6 +92,7 @@
         results[server.id] = {
           state: probe.state === 'error' ? 'error' : 'done',
           counts: countByKind(probe.candidates),
+          endpoints: externalEndpoints(probe.candidates),
           elapsedMs: probe.elapsedMs,
           error: probe.error
         };
@@ -80,6 +115,7 @@
     results[server.id] = {
       state: probe.state === 'error' ? 'error' : 'done',
       counts: countByKind(probe.candidates),
+      endpoints: externalEndpoints(probe.candidates),
       elapsedMs: probe.elapsedMs,
       error: probe.error
     };
@@ -174,12 +210,53 @@
         </button>
       {/if}
     </div>
+
+    {#if result.state === 'done' && result.endpoints.length}
+      <div class="endpoints">
+        <span class="endpoints-label">внешний адрес:</span>
+        {#each result.endpoints as endpoint (endpoint)}
+          <code>{endpoint}</code>
+        {/each}
+      </div>
+    {/if}
   </li>
 {/snippet}
 
 <div class="manager">
   <section>
     <h3>STUN</h3>
+    <p class="hint">
+      «Тест» показывает, отвечает ли сервер и какой внешний адрес он видит. Порты в разных тестах
+      всегда отличаются — каждый тест открывает новый сокет, сравнивать их между собой бесполезно.
+      Чтобы понять, пройдет ли прямое соединение, используйте проверку NAT: она опрашивает все
+      серверы из одного соединения.
+    </p>
+
+    <div class="nat">
+      <button
+        class="secondary compact"
+        type="button"
+        disabled={natState === 'testing' || stunServers.length === 0}
+        onclick={checkNat}
+      >
+        {natState === 'testing' ? 'Проверяем…' : 'Проверить тип NAT'}
+      </button>
+      {#if natResult}
+        <span class="verdict" class:bad={natResult.type !== 'cone'}>
+          {natVerdicts[natResult.type]}
+        </span>
+      {/if}
+    </div>
+
+    {#if natResult?.endpoints.length}
+      <div class="endpoints nat-endpoints">
+        <span class="endpoints-label">внешние адреса:</span>
+        {#each natResult.endpoints as endpoint (endpoint)}
+          <code>{endpoint}</code>
+        {/each}
+      </div>
+    {/if}
+
     <ul class="servers">
       {#each stunServers as server (server.id)}
         {@render serverRow(server)}
@@ -351,6 +428,44 @@
     display: flex;
     align-items: center;
     gap: 10px;
+  }
+
+  .nat {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+
+  .nat .verdict {
+    flex: 1;
+    min-width: 200px;
+    white-space: normal;
+    line-height: 1.45;
+  }
+
+  .nat-endpoints {
+    margin-bottom: 14px;
+  }
+
+  .endpoints {
+    display: flex;
+    flex-wrap: wrap;
+    flex-basis: 100%;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .endpoints code {
+    border-radius: 6px;
+    background: var(--panel);
+    padding: 3px 7px;
+    color: var(--text);
+    font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    user-select: all;
   }
 
   .verdict {

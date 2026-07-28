@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { CandidateSummary } from '$lib/webrtc/ice-probe.svelte';
+  import { formatEndpoint, type CandidateSummary } from '$lib/webrtc/ice-probe.svelte';
   import type { SelectedCandidatePair } from '$lib/webrtc/call.svelte';
 
   let {
@@ -51,6 +51,11 @@
   {#if selectedPair}
     <div class="row pair">
       <span>Выбрана пара: <b>{kindLabel[selectedPair.local.kind] ?? selectedPair.local.kind}</b> ↔ <b>{kindLabel[selectedPair.remote.kind] ?? selectedPair.remote.kind}</b></span>
+      {#if formatEndpoint(selectedPair.local) || formatEndpoint(selectedPair.remote)}
+        <span class="addr">
+          {formatEndpoint(selectedPair.local) ?? '—'} → {formatEndpoint(selectedPair.remote) ?? '—'}
+        </span>
+      {/if}
     </div>
   {/if}
 
@@ -66,7 +71,7 @@
           <li>
             <span class="kind">{kindLabel[candidate.kind] ?? candidate.kind}</span>
             <span class="proto">{candidate.protocol}</span>
-            {#if candidate.address}<span class="addr">{candidate.address}</span>{/if}
+            {#if candidate.address}<span class="addr">{formatEndpoint(candidate)}</span>{/if}
           </li>
         {/each}
       </ul>
@@ -98,6 +103,11 @@
 
   .counts .zero b {
     color: var(--muted);
+  }
+
+  .pair .addr {
+    color: var(--text);
+    font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
 
   .pending {

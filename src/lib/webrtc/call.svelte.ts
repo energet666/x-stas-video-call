@@ -263,12 +263,14 @@ export class CallSession {
       local: {
         kind: local.candidateType as CandidateSummary['kind'],
         protocol: local.protocol ?? '',
-        address: local.address ?? local.ip ?? null
+        address: local.address ?? local.ip ?? null,
+        port: local.port ?? null
       },
       remote: {
         kind: remote.candidateType as CandidateSummary['kind'],
         protocol: remote.protocol ?? '',
-        address: remote.address ?? remote.ip ?? null
+        address: remote.address ?? remote.ip ?? null,
+        port: remote.port ?? null
       }
     };
   }

@@ -4,6 +4,7 @@ export type CandidateSummary = {
   kind: CandidateKind;
   protocol: string;
   address: string | null;
+  port: number | null;
 };
 
 export type ProbeState = 'idle' | 'gathering' | 'done' | 'error';
@@ -12,8 +13,58 @@ export function toCandidateSummary(candidate: RTCIceCandidate): CandidateSummary
   return {
     kind: (candidate.type ?? 'host') as CandidateKind,
     protocol: candidate.protocol ?? '',
-    address: candidate.address ?? null
+    address: candidate.address ?? null,
+    port: candidate.port ?? null
   };
+}
+
+export function formatEndpoint(candidate: CandidateSummary): string | null {
+  if (!candidate.address) return null;
+  const host = candidate.address.includes(':') ? `[${candidate.address}]` : candidate.address;
+  return candidate.port === null ? host : `${host}:${candidate.port}`;
+}
+
+/** Уникальные внешние адреса (srflx/relay) — то, что видит собеседник. */
+export function externalEndpoints(candidates: CandidateSummary[]): string[] {
+  const seen = new Set<string>();
+  for (const candidate of candidates) {
+    if (candidate.kind !== 'srflx' && candidate.kind !== 'relay') continue;
+    const endpoint = formatEndpoint(candidate);
+    if (endpoint) seen.add(endpoint);
+  }
+  return [...seen];
+}
+
+export type NatType = 'unknown' | 'blocked' | 'cone' | 'symmetric';
+
+export type NatAnalysis = {
+  type: NatType;
+  endpoints: string[];
+};
+
+/**
+ * Тип NAT определяется по одному соединению, опросившему несколько STUN-серверов:
+ * локальный сокет один, поэтому разные внешние порты для одного и того же ip
+ * означают, что NAT выдает маппинг под каждого получателя (симметричный).
+ * Сравнивать порты между отдельными запусками нельзя — там разные локальные сокеты.
+ */
+export function analyzeNat(candidates: CandidateSummary[], serversTested: number): NatAnalysis {
+  const srflx = candidates.filter((candidate) => candidate.kind === 'srflx' && candidate.address);
+  const endpoints = externalEndpoints(srflx);
+
+  if (!srflx.length) return { type: 'blocked', endpoints };
+
+  const portsByAddress = new Map<string, Set<number | null>>();
+  for (const candidate of srflx) {
+    const ports = portsByAddress.get(candidate.address!) ?? new Set<number | null>();
+    ports.add(candidate.port);
+    portsByAddress.set(candidate.address!, ports);
+  }
+
+  const symmetric = [...portsByAddress.values()].some((ports) => ports.size > 1);
+  if (symmetric) return { type: 'symmetric', endpoints };
+  if (serversTested >= 2) return { type: 'cone', endpoints };
+  return { type: 'unknown', endpoints };
 }
 
 export function countByKind(candidates: CandidateSummary[]): Record<CandidateKind, number> {
