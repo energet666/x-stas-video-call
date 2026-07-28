@@ -3,9 +3,10 @@
   import SignalBox from '$lib/components/SignalBox.svelte';
   import VideoTile from '$lib/components/VideoTile.svelte';
   import Diagnostics from '$lib/components/Diagnostics.svelte';
+  import StunServerManager from '$lib/components/StunServerManager.svelte';
   import { CallSession, type CallStatus } from '$lib/webrtc/call.svelte';
   import { invitationUrl } from '$lib/webrtc/signaling';
-  import { IceProbe, describeReachability } from '$lib/webrtc/ice-probe.svelte';
+  import { describeReachability } from '$lib/webrtc/ice-probe.svelte';
 
   type Mode = 'home' | 'host' | 'guest';
 
@@ -17,7 +18,6 @@
   let copiedLink = $state(false);
   let answerApplied = $state(false);
   let showDiagnostics = $state(false);
-  const probe = new IceProbe();
   let busy = $derived(
     call.status === 'requesting-media' ||
       call.status === 'creating-offer' ||
@@ -71,10 +71,6 @@
     window.setTimeout(() => (copiedLink = false), 1800);
   }
 
-  async function runProbe(): Promise<void> {
-    await probe.run();
-  }
-
   function reset(): void {
     showDiagnostics = false;
     call.stop();
@@ -125,24 +121,11 @@
       </div>
 
       <div class="network-check">
-        <button
-          class="secondary compact"
-          type="button"
-          disabled={probe.state === 'gathering'}
-          onclick={runProbe}
-        >
-          {probe.state === 'gathering' ? 'Проверяем STUN…' : 'Проверить доступность STUN'}
-        </button>
-
-        {#if probe.state === 'error'}
-          <p class="error">{probe.error}</p>
-        {:else if probe.state === 'gathering' || probe.state === 'done'}
-          <Diagnostics
-            candidates={probe.candidates}
-            loading={probe.state === 'gathering'}
-            verdict={describeReachability(probe.state, probe.candidates)}
-          />
-        {/if}
+        <h2 class="network-check-title">STUN-серверы</h2>
+        <p class="network-check-hint">
+          Выберите серверы для звонков и проверьте, отвечают ли они в вашей сети.
+        </p>
+        <StunServerManager />
       </div>
     </section>
   {:else}
@@ -281,7 +264,7 @@
 
 <footer>
   <span>Handshake / экспериментальный P2P-инструмент</span>
-  <span>Для соединения используется публичный STUN</span>
+  <span>Для соединения используются выбранные STUN-серверы</span>
 </footer>
 
 <style>
@@ -482,8 +465,16 @@
     margin-top: 34px;
   }
 
-  .network-check .error {
+  .network-check-title {
     margin: 0;
+    font-size: 20px;
+    letter-spacing: -0.03em;
+  }
+
+  .network-check-hint {
+    margin: 0;
+    color: var(--muted);
+    font-size: 14px;
   }
 
   .diag-panel {

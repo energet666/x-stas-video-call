@@ -1,5 +1,3 @@
-const ICE_SERVERS: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }];
-
 export type CandidateKind = 'host' | 'srflx' | 'prflx' | 'relay';
 
 export type CandidateSummary = {
@@ -42,13 +40,16 @@ export class IceProbe {
   state = $state<ProbeState>('idle');
   candidates = $state<CandidateSummary[]>([]);
   error = $state('');
+  elapsedMs = $state<number | null>(null);
 
-  async run(timeoutMs = 5000): Promise<void> {
+  async run(iceServers: RTCIceServer[], timeoutMs = 5000): Promise<void> {
     this.state = 'gathering';
     this.candidates = [];
     this.error = '';
+    this.elapsedMs = null;
 
-    const peer = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    const started = performance.now();
+    const peer = new RTCPeerConnection({ iceServers });
 
     try {
       peer.createDataChannel('probe');
@@ -76,6 +77,7 @@ export class IceProbe {
       this.error = error instanceof Error ? error.message : 'Не удалось выполнить проверку сети.';
       this.state = 'error';
     } finally {
+      this.elapsedMs = Math.round(performance.now() - started);
       peer.close();
     }
   }

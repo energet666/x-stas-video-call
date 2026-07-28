@@ -1,5 +1,6 @@
 import { decodeSignal, encodeSignal } from './signaling';
 import { toCandidateSummary, type CandidateSummary } from './ice-probe.svelte';
+import { stunServers } from './stun-servers.svelte';
 
 export type CallStatus =
   | 'idle'
@@ -12,10 +13,6 @@ export type CallStatus =
   | 'connected'
   | 'disconnected'
   | 'failed';
-
-const configuration: RTCConfiguration = {
-  iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
-};
 
 export type SelectedCandidatePair = {
   local: CandidateSummary;
@@ -178,7 +175,7 @@ export class CallSession {
 
   private createPeer(): void {
     this.peer?.close();
-    const peer = new RTCPeerConnection(configuration);
+    const peer = new RTCPeerConnection({ iceServers: stunServers.iceServers });
     this.peer = peer;
     this.remoteStream = new MediaStream();
     this.diagnostics = initialDiagnostics();
