@@ -27,25 +27,7 @@ export const DEFAULT_ICE_SERVERS: IceServerEntry[] = [
   { id: 'google-alt', kind: 'stun', label: 'Google (альт.)', url: 'stun:stun1.l.google.com:19302' },
   { id: 'cloudflare', kind: 'stun', label: 'Cloudflare', url: 'stun:stun.cloudflare.com:3478' },
   { id: 'twilio', kind: 'stun', label: 'Twilio', url: 'stun:global.stun.twilio.com:3478' },
-  { id: 'stunprotocol', kind: 'stun', label: 'stunprotocol.org', url: 'stun:stun.stunprotocol.org:3478' },
-  {
-    id: 'openrelay-udp',
-    kind: 'turn',
-    label: 'OpenRelay (UDP/80)',
-    url: 'turn:openrelay.metered.ca:80'
-  },
-  {
-    id: 'openrelay-443',
-    kind: 'turn',
-    label: 'OpenRelay (443)',
-    url: 'turn:openrelay.metered.ca:443'
-  },
-  {
-    id: 'openrelay-tcp',
-    kind: 'turn',
-    label: 'OpenRelay (TCP/443)',
-    url: 'turn:openrelay.metered.ca:443?transport=tcp'
-  }
+  { id: 'stunprotocol', kind: 'stun', label: 'stunprotocol.org', url: 'stun:stun.stunprotocol.org:3478' }
 ];
 
 const DEFAULT_SELECTED_IDS = ['google'];
